@@ -1,0 +1,6 @@
+{
+  "name": "APK Forge",
+  "description": "Multilingual APK Editor and App Studio with Myanmar, Pa'O, Thai, and English support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
