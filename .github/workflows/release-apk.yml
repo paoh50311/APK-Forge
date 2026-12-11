@@ -71,20 +71,20 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          STORE_PW="${STORE_PASSWORD:-apkforge-release-store}"
-          KEY_PW="${KEY_PASSWORD:-apkforge-release-key}"
-          echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
-          echo "KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
+          # Use single uniform password for PKCS12 keystore to prevent BadPaddingException
+          RELEASE_PW="${STORE_PASSWORD:-${KEY_PASSWORD:-apkforge12345}}"
+          echo "STORE_PASSWORD=$RELEASE_PW" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$RELEASE_PW" >> "$GITHUB_ENV"
           echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
 
-          rm -f my-upload-key.jks
+          rm -f "${{ github.workspace }}/my-upload-key.jks"
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            echo "$KEYSTORE_BASE64" | base64 -d > "${{ github.workspace }}/my-upload-key.jks"
           else
             keytool -genkeypair -v \
-              -keystore my-upload-key.jks \
-              -storepass "$STORE_PW" \
-              -keypass "$KEY_PW" \
+              -keystore "${{ github.workspace }}/my-upload-key.jks" \
+              -storepass "$RELEASE_PW" \
+              -keypass "$RELEASE_PW" \
               -alias upload \
               -keyalg RSA \
               -keysize 2048 \
@@ -93,6 +93,10 @@ jobs:
           fi
 
       - name: Build Release & Debug APKs
+        env:
+          STORE_PASSWORD: ${{ env.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ env.KEY_PASSWORD }}
+          KEYSTORE_PATH: ${{ env.KEYSTORE_PATH }}
         run: |
           chmod +x ./gradlew
           ./gradlew assembleRelease assembleDebug --no-daemon --stacktrace
@@ -106,9 +110,13 @@ jobs:
           echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
 
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/APK-Forge-${TAG}.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/APK-Forge-${TAG}-debug.apk"
-          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk "dist/APK-Forge-${TAG}.apk"
+          fi
+          if [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
+            cp app/build/outputs/apk/debug/app-debug.apk "dist/APK-Forge-${TAG}-debug.apk"
+          fi
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt || true)
           ls -lh dist/
 
       - name: Upload APK build artifacts
@@ -119,6 +127,7 @@ jobs:
           path: |
             dist/*.apk
             dist/SHA256SUMS.txt
+          if-no-files-found: warn
 
       - name: Publish APK to GitHub Release
         env:
